@@ -18,7 +18,9 @@ name: checks
 on:
   pull_request:
   push:
-    branches: [main]
+    # check branches of the fork run the same checks; a new branch has no range of commits before it
+    branches: [main, "check/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -62,6 +64,7 @@ jobs:
       - name: The gate picks its threads and reads its times right
         run: python3 tools/gate.py --self-test
       - name: Nothing personal in the files and in the messages of the commits
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
