@@ -323,9 +323,8 @@ fn a_spline_crossing_itself_is_cut_there_and_its_loop_is_a_region() {
     assert!(found.left.is_empty() && found.refused.is_empty(), "{:?} {:?}", found.left, found.refused);
     assert_eq!(found.list.len(), 1, "{:#?}", found.list);
     let outer = &found.list[0].outer;
-    // the area of a spline edge is read off its points laid at the finest sag
-    let slack = tol::SAG_MIN.mm * outer.length();
-    assert!((outer.signed_area() - 3.0_f64.sqrt() / 10.0).abs() <= slack, "{}", outer.signed_area());
+    // the area of a spline edge is exact; what is left is how near the crossing is found
+    assert!((outer.signed_area() - 3.0_f64.sqrt() / 10.0).abs() <= 1e-9, "{}", outer.signed_area());
     assert_eq!(outer.edges().len(), 1, "the loop is one piece of the spline, from the crossing round to it");
 }
 

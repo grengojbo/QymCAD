@@ -1,7 +1,8 @@
 //! A contour has one truth: its exact edges. Canonical, a closed contour runs counter-clockwise whatever it came in as,
 //! its area kept; its points are laid from its edges, a circle of two half arcs laid inside the exact area within half
 //! a percent and starting at the start of the first edge; canonical twice is canonical once; an outer loop and a hole
-//! made canonical whatever their windings leave a material of 8 400 mm^2 for 100 x 100 less 40 x 40.
+//! made canonical whatever their windings leave a material of 8 400 mm^2 for 100 x 100 less 40 x 40; a spline edge
+//! measures its exact area, in one span or in many, and any cubic Bezier the area its own points integrate to.
 //!
 //! A contour of the released program kept its points beside its edges and the probe
 //! `polyline_is_rebuilt_from_exact_edges` broke them on purpose; a `Contour` here keeps no points (`Contour::points`
@@ -9,7 +10,8 @@
 
 use core::f64::consts::PI;
 
-use qymcad_curve2::{Arc2, Contour, Curve, Segment2, Sweep, TaggedEdge, Winding};
+use proptest::prelude::*;
+use qymcad_curve2::{Arc2, BSpline, Contour, CubicBezier, Curve, Segment2, Sweep, TaggedEdge, Winding};
 use qymcad_math::{Angle, Length, Point2};
 
 #[macro_use]
@@ -136,4 +138,116 @@ fn a_place_at_a_length_of_a_contour_stands_that_far_along_its_edges() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A polynomial curve from the origin to (10, 10) as one cubic Bezier, and the exact area between it and the X axis.
+struct Under {
+    name: &'static str,
+    piece: CubicBezier,
+    area: f64,
+}
+
+/// The closed contour that runs along `spline` from the origin to (10, 10), down to (10, 0) and back to the origin:
+/// clockwise, the area under the curve.
+fn under(spline: BSpline) -> Contour<u32> {
+    let edges = vec![
+        TaggedEdge { curve: Curve::Spline(spline), tag: 0 },
+        TaggedEdge { curve: Curve::Line(Segment2 { from: p!(10.0, 10.0), to: p!(10.0, 0.0) }), tag: 1 },
+        TaggedEdge { curve: Curve::Line(Segment2 { from: p!(10.0, 0.0), to: Point2::ORIGIN }), tag: 2 },
+    ];
+    Contour::new(edges).expect("the curve, the side and the base meet")
+}
+
+#[test]
+fn the_edges_measure_the_exact_area_of_a_spline_in_one_span_or_in_many() {
+    let third = 10.0 / 3.0;
+    let cases = [
+        Under {
+            name: "y = x^3 / 100",
+            piece: CubicBezier {
+                start: Point2::ORIGIN,
+                start_pull: p!(third, 0.0),
+                end_pull: p!(2.0 * third, 0.0),
+                end: p!(10.0, 10.0),
+            },
+            area: 25.0,
+        },
+        Under {
+            name: "y = x^2 / 10",
+            piece: CubicBezier {
+                start: Point2::ORIGIN,
+                start_pull: p!(third, 0.0),
+                end_pull: p!(2.0 * third, third),
+                end: p!(10.0, 10.0),
+            },
+            area: 100.0 / 3.0,
+        },
+    ];
+    let mut faults = Vec::new();
+    for case in &cases {
+        let whole = BSpline::bezier(case.piece);
+        let split = whole.inserted(0.3, 1).inserted(0.7, 1);
+        for spline in [whole, split] {
+            let spans = spline.spans();
+            let area = under(spline).signed_area();
+            if (area + case.area).abs() > 1e-9 {
+                faults.push(format!("{} in {spans} spans: {area}, not -{}", case.name, case.area));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// How many steps of Simpson's rule the area of a Bezier is integrated over in the generated check: its integrand is a
+/// polynomial of degree 4, so the rule is off by under 1e-12 of the area of poles within 100 mm at this count.
+const SIMPSON_STEPS: u32 = 2000;
+
+/// Half the line integral of `x dy - y dx` along `spline`, by Simpson's rule over its points and velocities: a
+/// measurement of the area independent of the control points.
+fn simpson_area(spline: &BSpline) -> f64 {
+    let span = spline.range();
+    let step = (span.to - span.from) / f64::from(SIMPSON_STEPS);
+    let integrand = |k: u32| {
+        let t = span.from + step * f64::from(k);
+        0.5 * spline.at(t).to_vec().cross(spline.velocity(t))
+    };
+    let weighted: f64 = (0..=SIMPSON_STEPS)
+        .map(|k| {
+            let weight = if k == 0 || k == SIMPSON_STEPS {
+                1.0
+            } else if k % 2 == 1 {
+                4.0
+            } else {
+                2.0
+            };
+            weight * integrand(k)
+        })
+        .sum();
+    weighted * step / 3.0
+}
+
+fn a_pole() -> impl Strategy<Value = Point2> {
+    (-100.0..100.0_f64, -100.0..100.0_f64).prop_map(|(x, y)| Point2 { x, y })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn any_cubic_bezier_closed_by_its_chord_measures_the_area_its_points_integrate_to(
+        start in a_pole(),
+        start_pull in a_pole(),
+        end_pull in a_pole(),
+        end in a_pole(),
+    ) {
+        prop_assume!(start.distance(end) > 1.0);
+        let spline = BSpline::bezier(CubicBezier { start, start_pull, end_pull, end });
+        let want = simpson_area(&spline) + 0.5 * end.to_vec().cross(start.to_vec());
+        let edges = vec![
+            TaggedEdge { curve: Curve::Spline(spline), tag: 0 },
+            TaggedEdge { curve: Curve::Line(Segment2 { from: end, to: start }), tag: 1 },
+        ];
+        let area = Contour::new(edges).expect("the curve and its chord meet").signed_area();
+        prop_assert!((area - want).abs() <= 1e-9 * want.abs().max(1.0), "{} against {}", area, want);
+    }
 }

@@ -473,6 +473,7 @@ A chain of exact plane curves with a tag per edge: the one form a profile, a reg
   - `fn joined_points(&self, lay: impl Fn(&Curve) -> Vec<Point2>) -> Vec<Point2>` - The laid points of every edge, each joint once, the closing point of a closed contour dropped.
 - `pub(crate) fn default_sag(curve: &Curve) -> Length` - The sag a curve is laid at when the caller names none: the sag rule of `tol` for the radius of a circle as long as the curve (exact for a whole circle, finer than needed for a straight piece).
 - `pub(crate) fn edge_area(curve: &Curve) -> f64` - The share of a curve in the signed area of a contour: half the line integral of `x dy - y dx` along it.
+- `fn bezier_area(piece: &CubicBezier) -> f64` - The line integral of `(x dy - y dx) / 2` over a cubic Bezier, in closed form: the Bernstein products integrate to 6, 3, 1, 3, 3, 6 twentieths of the cross products of the control points taken in pairs.
 - `fn sweep_radians(sweep: Sweep) -> f64` - The signed sweep of an arc in radians; a whole turn for a whole curve.
 - `impl Said for ContourRefusal`
   - `fn phrase(&self) -> Phrase`
