@@ -211,7 +211,8 @@ THE POINTS OF FOLLOWING: a node follows a change made upstream of it (a sketch d
 - `impl Run<'_>`
   - `pub(super) fn upstream(&mut self) -> Result<Done, DriverError>` - The node follows a change upstream: a node before it reopened and given a number.
   - `pub(super) fn dependency(&mut self) -> Result<Done, DriverError>` - A node downstream follows a change of this one.
-  - `pub(super) fn base_gone(&mut self) -> Result<Done, DriverError>` - WHAT IT STANDS ON DELETED: the first record the node made reads and does not hold itself - a node before it, or the sketch of a contour it reads - deleted from the tree alone as a person deletes it (its row, Delete, the question answered yes) leaves the node red; one Ctrl+Z gives the base back and the node built.
+  - `pub(super) fn base_gone(&mut self) -> Result<Done, DriverError>` - WHAT IT STANDS ON DELETED: the first record the node made reads and does not hold itself - a node before it, or the sketch of a contour it reads - deleted from the tree alone as a person deletes it (its row, Delete, the question answered yes; where a sketch or a datum stood on it, the question of its support answered "Leave it") leaves the node red; one Ctrl+Z gives the base back and the node built.
+  - `fn support_left(&mut self) -> Result<(), DriverError>` - THE QUESTION OF A SUPPORT TAKEN AWAY ANSWERED "LEAVE IT", when a delete asked it: the window holds it open, and while it is open no key reaches the document - a Ctrl+Z after the delete of a split a sketch stood on took nothing back, and the question stood over the window for the tools after.
   - `fn stands(&self, record: AnyId) -> bool` - Whether `record` is in the document.
   - `fn built(&self, node: qymcad_doc::Id<qymcad_doc::Node>) -> bool` - Whether `node` stands built in the derived data.
   - `pub(super) fn red_with_cause(&self, node: qymcad_doc::Id<qymcad_doc::Node>) -> bool` - Whether `node` stands red in the derived data with the refusal that says why.

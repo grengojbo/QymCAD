@@ -2,6 +2,7 @@
 //! parameter), and a node laid downstream follows a change of the node itself.
 
 use qymcad_doc::AnyId;
+use qymcad_phrase::key;
 use qymcad_rebuild::NodeOutcome;
 use qymcad_tool::{FieldValue, OpField, UpstreamChange};
 
@@ -114,7 +115,8 @@ impl Run<'_> {
 impl Run<'_> {
     /// WHAT IT STANDS ON DELETED: the first record the node made reads and does not hold itself - a node before it,
     /// or the sketch of a contour it reads - deleted from the tree alone as a person deletes it (its row, Delete, the
-    /// question answered yes) leaves the node red; one Ctrl+Z gives the base back and the node built.
+    /// question answered yes; where a sketch or a datum stood on it, the question of its support answered "Leave it")
+    /// leaves the node red; one Ctrl+Z gives the base back and the node built.
     pub(super) fn base_gone(&mut self) -> Result<Done, DriverError> {
         self.applied()?;
         self.down()?;
@@ -140,6 +142,7 @@ impl Run<'_> {
         let pressed = self.driver.key(egui::Key::Delete);
         self.watched("Delete", StepKind::Edit, pressed)?;
         self.enter()?;
+        self.support_left()?;
         let mut faults = Vec::new();
         if self.stands(base) {
             faults.push(PointFault::BaseNotGone);
@@ -154,6 +157,20 @@ impl Run<'_> {
             faults.push(PointFault::BaseBackRed);
         }
         Ok(Done::of(faults))
+    }
+
+    /// THE QUESTION OF A SUPPORT TAKEN AWAY ANSWERED "LEAVE IT", when a delete asked it: the window holds it open,
+    /// and while it is open no key reaches the document - a Ctrl+Z after the delete of a split a sketch stood on took
+    /// nothing back, and the question stood over the window for the tools after. "Leave it" changes nothing, so the
+    /// document stays as the delete left it.
+    fn support_left(&mut self) -> Result<(), DriverError> {
+        let question = self.driver.say(key!("win-seat-lost"));
+        if !self.driver.widgets(&question).iter().any(|node| node.bounds.is_some()) {
+            return Ok(());
+        }
+        let leave = self.driver.say(key!("seat-lost-leave"));
+        let pressed = self.driver.press_words(&leave);
+        self.watched("the support left as it is", StepKind::Look, pressed)
     }
 
     /// Whether `record` is in the document.
