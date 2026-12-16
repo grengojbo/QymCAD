@@ -179,19 +179,43 @@ fn changed(driver: &mut Driver, before: &qymcad_raster::Picture) -> f64 {
 }
 
 /// The share of the view a deleted rounding may change: a rounding R2 of one edge is a sliver of the part, the part
-/// gone is all of it (TO MEASURE at the first run and write here).
+/// gone is all of it. Measured on `test_fillet_new_3.qcad`: a rounding deleted alone changes 0.012 to 0.032 of the
+/// view, with what is built on it 0.038 to 0.048.
 const ROUNDING_SHARE: f64 = 0.1;
 
-/// The roundings of the timeline, in their order.
-fn roundings(driver: &Driver) -> Vec<qymcad_doc::Id<qymcad_doc::Node>> {
+/// Whether anything of the timeline is built on a rounding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BuiltOn {
+    /// Nothing: the question offers no tick.
+    Nothing,
+    /// A node: the question offers the tick that takes it too.
+    Something,
+}
+
+/// A rounding of the timeline and whether anything is built on it.
+#[derive(Clone, Copy, Debug)]
+struct Rounding {
+    node: qymcad_doc::Id<qymcad_doc::Node>,
+    built_on: BuiltOn,
+}
+
+/// The roundings of the timeline, in their order, each with whether a delete of it with its dependents takes more.
+fn roundings(driver: &Driver) -> Vec<Rounding> {
     driver
         .harness()
         .read(|read| {
-            read.doc()
-                .timeline()
+            let doc = read.doc();
+            doc.timeline()
                 .in_order()
                 .filter(|node| matches!(node.kind, qymcad_doc::FeatureKind::Fillet(_)))
-                .map(|node| node.id)
+                .map(|node| Rounding {
+                    node: node.id,
+                    built_on: if qymcad_ops::built_on(doc, &[AnyId::Node(node.id)]).is_empty() {
+                        BuiltOn::Nothing
+                    } else {
+                        BuiltOn::Something
+                    },
+                })
                 .collect()
         })
         .expect("the program runs")
@@ -207,14 +231,15 @@ enum WithBuilt {
 }
 
 /// A PART STAYS DRAWN AFTER ANY OF ITS ROUNDINGS IS DELETED: the shipped example of three roundings in a row, each of
-/// them deleted from its row of the tree, alone and with what is built on it - the view right after Enter and once the
-/// program comes to rest differs from the view before in a sliver of the part, not in the whole of it. Reported
-/// behaviour: a rounding deleted, the part vanished and did not come back.
+/// them deleted from its row of the tree alone, and with what is built on it where something is - the question offers
+/// the tick exactly there - the view right after Enter and once the program comes to rest differs from the view before
+/// in a sliver of the part, not in the whole of it. Reported behaviour: a rounding deleted, the part vanished and did
+/// not come back.
 #[test]
 fn a_part_stays_drawn_after_any_of_its_roundings_is_deleted() {
     let mut driver = start("delete-rounding");
-    let example = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/test_fillet_new.qcad");
-    let copy = driver.home().file("test_fillet_new.qcad");
+    let example = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/test_fillet_new_3.qcad");
+    let copy = driver.home().file("test_fillet_new_3.qcad");
     if let Some(folder) = copy.parent() {
         std::fs::create_dir_all(folder).expect("the folder of the copy");
     }
@@ -222,13 +247,26 @@ fn a_part_stays_drawn_after_any_of_its_roundings_is_deleted() {
     driver.open(&copy).expect("the example opens");
     driver.settle().expect("the program comes to rest");
     let before = driver.picture(qymcad_harness::CHECK_PICTURE).expect("a picture of the view");
+    let found = roundings(&driver);
     let mut faults = Vec::new();
-    for rounding in roundings(&driver) {
-        for with in [WithBuilt::Alone, WithBuilt::Ticked] {
-            let row = row_of(&driver, AnyId::Node(rounding));
+    if found.len() != 3 || found.iter().filter(|r| r.built_on == BuiltOn::Something).count() != 2 {
+        faults.push(format!("not three roundings in a row: {found:?}"));
+    }
+    for rounding in found {
+        let ways: &[WithBuilt] = match rounding.built_on {
+            BuiltOn::Nothing => &[WithBuilt::Alone],
+            BuiltOn::Something => &[WithBuilt::Alone, WithBuilt::Ticked],
+        };
+        for with in ways {
+            let row = row_of(&driver, AnyId::Node(rounding.node));
             driver.click(row).expect("the row of the rounding is selected");
             driver.key(egui::Key::Delete).expect("the key is given");
-            if with == WithBuilt::Ticked {
+            let tick = driver.say(key!("confirm-with-dependents"));
+            let offered = if driver.widget(&tick).is_some() { BuiltOn::Something } else { BuiltOn::Nothing };
+            if offered != rounding.built_on {
+                faults.push(format!("{rounding:?}: the question offers the tick as {offered:?}"));
+            }
+            if *with == WithBuilt::Ticked {
                 driver.press(key!("confirm-with-dependents")).expect("the tick of what is built on it");
             }
             driver.enter().expect("Enter answers yes");
